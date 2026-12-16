@@ -8,8 +8,25 @@
     <view class="card-text muted">还没有解读记录，去解读或配对一次吧。</view>
   </view>
 
+  <button wx:if="{{list.length > 1}}" class="btn-secondary" bindtap="toggleComparison">{{comparing ? '退出对比' : '对比两次解读'}}</button>
+  <view wx:if="{{comparing}}">
+    <view class="muted">已选择 {{selected.length}} / 2</view>
+    <view class="comparison">
+      <view wx:for="{{selected}}" wx:key="id" class="column" bindtap="openItem" data-id="{{item.id}}">
+        <view class="muted">{{item.dateStr}}</view>
+        <view class="card-title">{{item.title}}</view>
+        <view>{{item.subtitle}}</view>
+        <view wx:for="{{item.raw.data.sections}}" wx:for-item="section" wx:key="title">
+          <view class="section-title">{{section.title}}</view>{{section.text}}
+        </view>
+        <view class="section-title" wx:if="{{item.raw.data.advice.length}}">建议</view>
+        <view wx:for="{{item.raw.data.advice}}" wx:for-item="tip" wx:key="*this">{{tip}}</view>
+      </view>
+    </view>
+  </view>
   <block wx:for="{{list}}" wx:key="id">
     <view class="card" bindtap="openItem" data-id="{{item.id}}">
+      <text wx:if="{{comparing && (selected[0].id === item.id || selected[1].id === item.id)}}" class="section-title">已选</text>
       <view class="card-title">{{item.title}}</view>
       <view class="card-text">{{item.subtitle}}</view>
       <view class="muted" style="margin-top: 10rpx;">{{item.dateStr}}</view>

@@ -9,7 +9,8 @@ from .core import (
     DISCLAIMER,
     call_openai_vision,
     parse_json_payload,
-    validate_image_bytes,
+    prepare_photo,
+    ProviderUnavailable,
 )
 
 
@@ -137,21 +138,19 @@ def _fallback(match_type: MatchType, language: str | None) -> PalmMatchResponse:
 
 def _parse(content: str, match_type: MatchType, language: str | None) -> PalmMatchResponse:
     data = parse_json_payload(content)
-    if not data:
-        return _fallback(match_type, language)
-    fallback = _fallback(match_type, language)
-    score = max(0, min(100, int(data.get("score", 0) or 0)))
+    if not isinstance(data.get("summary"), str) or not data["summary"].strip():
+        raise ProviderUnavailable
     strengths = [str(v) for v in data.get("strengths", []) if isinstance(v, str)]
     tensions = [str(v) for v in data.get("tensions", []) if isinstance(v, str)]
     advice = [str(v) for v in data.get("advice", []) if isinstance(v, str)]
     return PalmMatchResponse(
         match_type=match_type,
-        score=score,
-        summary=str(data.get("summary", "")).strip() or "Compatibility reading completed.",
-        strengths=strengths or fallback.strengths,
-        tensions=tensions or fallback.tensions,
-        advice=advice or fallback.advice,
-        disclaimer=fallback.disclaimer,
+        score=data["score"],
+        summary=data["summary"].strip(),
+        strengths=strengths,
+        tensions=tensions,
+        advice=advice,
+        disclaimer=_fallback(match_type, language).disclaimer,
     )
 
 
@@ -163,11 +162,13 @@ async def analyze_palm_match(
     person_b_birth: str,
     language: str | None = None,
 ) -> PalmMatchResponse:
-    validate_image_bytes(image_a_bytes)
-    validate_image_bytes(image_b_bytes)
+    image_a_bytes = await prepare_photo(image_a_bytes)
+    image_b_bytes = await prepare_photo(image_b_bytes)
 
-    if not os.getenv("OPENAI_API_KEY"):
+    if os.getenv("ENVIRONMENT") == "demo":
         return _fallback(match_type, language)
+    if not os.getenv("OPENAI_API_KEY"):
+        raise ProviderUnavailable
 
     try:
         b64_a = base64.b64encode(image_a_bytes).decode("ascii")
@@ -175,5 +176,5 @@ async def analyze_palm_match(
         prompt = _build_prompt(match_type, person_a_birth, person_b_birth, language)
         content = await call_openai_vision(prompt, [b64_a, b64_b])
         return _parse(content, match_type, language)
-    except Exception:  # noqa: BLE001
-        return _fallback(match_type, language)
+    except Exception as exc:
+        raise ProviderUnavailable from exc

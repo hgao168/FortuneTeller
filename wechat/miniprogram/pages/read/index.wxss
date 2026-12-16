@@ -1,1 +1,6 @@
-/* read page */
+.daily { border-color: rgba(101, 221, 175, .38); }
+.daily-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12rpx; font-size: 26rpx; }
+.profile { color: #92eed3; overflow-wrap: anywhere; }
+.message { margin: 26rpx 0; line-height: 1.65; font-size: 32rpx; }
+.swatch { display: inline-block; width: 22rpx; height: 22rpx; margin-right: 10rpx; border-radius: 50%; }
+.reminder { color: #92eed3; margin-top: 24rpx; padding-top: 20rpx; border-top: 1rpx solid #ffffff25; }

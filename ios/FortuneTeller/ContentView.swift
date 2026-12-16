@@ -21,7 +21,25 @@ struct ContentView: View {
     }
 }
 
+extension View {
+    func uploadConsent(shown: Binding<Bool>, invitation: Binding<String>, submit: @escaping () -> Void) -> some View {
+        let chinese = LanguageRuntime.currentAPILanguageCode.hasPrefix("zh")
+        return alert(chinese ? "同意上传并分析？" : "Share for analysis?", isPresented: shown) {
+            SecureField(chinese ? "个人邀请码（如有）" : "Invitation code, if provided", text: invitation)
+                .textInputAutocapitalization(.never)
+            Button(chinese ? "取消" : "Cancel", role: .cancel) {}
+            Button(chinese ? "同意上传" : "Agree and upload", action: submit)
+        } message: {
+            Text(chinese
+                ? "服务器将手掌照片和配对出生信息发送给 OpenAI，仅供娱乐。请确认所有参与者均已同意。保存的结果和缩略图可在本机历史记录中删除。"
+                : "Our server sends palm photos and, for matches, birth details to OpenAI for entertainment. Confirm everyone agrees. Saved results and thumbnails can be deleted in History on this device.")
+        }
+    }
+}
+
 struct ReadTabView: View {
+    @State private var showConsent = false
+    @State private var invitation = ""
     @EnvironmentObject var store: PalmStore
     @State private var scope: ReadingScope = .today
     @State private var showCamera = false
@@ -39,6 +57,7 @@ struct ReadTabView: View {
                 ScrollView {
                     VStack(spacing: 22) {
                         hero
+                        DailyView()
                         scopeCard
                         captureCard
                         previewCard
@@ -71,6 +90,9 @@ struct ReadTabView: View {
                     showCamera = false
                 }
                 .ignoresSafeArea()
+            }
+            .uploadConsent(shown: $showConsent, invitation: $invitation) {
+                if let image = capturedImage { Task { await analyze(image: image) } }
             }
             .sheet(isPresented: $showPicker) {
                 PalmPhotoPicker { image in
@@ -145,6 +167,7 @@ struct ReadTabView: View {
     private var captureCard: some View {
         GlassCard {
             VStack(spacing: 12) {
+                PhotoGuidance()
                 Button {
                     errorMessage = nil
                     reading = nil
@@ -195,7 +218,7 @@ struct ReadTabView: View {
                 VStack(spacing: 14) {
                     Image(uiImage: image)
                         .resizable()
-                        .scaledToFill()
+                        .scaledToFit()
                         .frame(height: 285)
                         .frame(maxWidth: .infinity)
                         .clipped()
@@ -211,7 +234,7 @@ struct ReadTabView: View {
                         isLoading: isAnalyzing,
                         isDisabled: isAnalyzing
                     ) {
-                        Task { await analyze(image: image) }
+                        showConsent = true
                     }
                 }
             }
@@ -240,7 +263,7 @@ struct ReadTabView: View {
         defer { isAnalyzing = false }
 
         do {
-            let response = try await APIClient.shared.analyzePalm(image: image, scope: scope)
+            let response = try await APIClient.shared.analyzePalm(image: image, scope: scope, invitation: invitation)
             reading = response
         } catch {
             errorMessage = error.localizedDescription

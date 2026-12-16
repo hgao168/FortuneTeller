@@ -6,6 +6,7 @@ const SCOPE_LABELS = {
 };
 
 Page({
+  previewCard: require('../../utils/share').previewCard,
   data: {
     result: null,
     scopeLabel: ''

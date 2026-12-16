@@ -28,6 +28,8 @@
   </view>
 
   <view class="disclaimer">{{result.disclaimer}}</view>
+  <button class="btn-primary" bindtap="previewCard">预览分享卡片</button>
+  <canvas canvas-id="resultCard" class="result-canvas" />
 
   <button class="btn-secondary" bindtap="goHome" style="margin-top: 24rpx;">返回</button>
 </view>

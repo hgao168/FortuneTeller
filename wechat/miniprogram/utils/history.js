@@ -33,7 +33,9 @@ function remove(id) {
 }
 
 function clear() {
-  saveAll([]);
+  wx.removeStorageSync('ft_last_palm');
+  wx.removeStorageSync('ft_last_match');
+  wx.removeStorageSync(getKey());
 }
 
 module.exports = { loadAll, add, remove, clear };

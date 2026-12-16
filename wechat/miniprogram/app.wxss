@@ -1,4 +1,9 @@
 /* 全局样式：与 iOS 端深色趣味主题保持一致 */
+.result-canvas { position: fixed; left: -400px; top: 0; width: 320px; height: 400px; }
+.comparison { display: flex; gap: 24rpx; margin: 20rpx 0; }
+.comparison .column { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.section-title { color: #92eed3; margin-top: 20rpx; font-weight: 600; }
+
 page {
   background: linear-gradient(160deg, #1a0f2e 0%, #2a1545 45%, #3a1a55 100%);
   min-height: 100vh;

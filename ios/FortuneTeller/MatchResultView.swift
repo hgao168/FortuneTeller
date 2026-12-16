@@ -83,6 +83,9 @@ struct MatchResultView: View {
         .navigationTitle(Text("nav.match.result"))
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
+                ResultShare(title: response.matchType.localizedKey, summary: response.summary, score: response.score)
+            }
+            ToolbarItem(placement: .navigationBarTrailing) {
                 Button {
                     let thumbA = imageA?.jpegData(compressionQuality: 0.5)
                     let thumbB = imageB?.jpegData(compressionQuality: 0.5)

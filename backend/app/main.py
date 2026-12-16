@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import os
 from typing import Optional
 
@@ -5,15 +7,19 @@ from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Respons
 from fastapi.middleware.cors import CORSMiddleware
 
 from .analyzer import analyze_palm_image, analyze_palm_match
+from .analyzer.core import ProviderUnavailable
 from .schemas import MatchType, PalmMatchResponse, PalmReadingResponse, ReadingScope
 
 
 ENVIRONMENT = os.getenv("ENVIRONMENT", "production")
 API_KEY = os.getenv("API_KEY", "")
-ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS", "https://movenova.ai").split(",")
+BETA_HASHES = {item.strip().lower() for item in os.getenv("BETA_CODE_SHA256", "").split(",") if item.strip()}
+ALLOWED_ORIGINS = [item.strip() for item in os.getenv("ALLOWED_ORIGINS", "https://movenova.ai").split(",")]
 ALLOWED_SCOPES = {"today", "month", "year", "long_term"}
 ALLOWED_MATCH_TYPES = {"romantic", "friend"}
 MAX_IMAGE_BYTES = 8 * 1024 * 1024  # 8 MB cap
+WECHAT_VERIFY_FILE = "XVGiXzSjE2.txt"
+WECHAT_VERIFY_TOKEN = "92b2c27998bd85e4e1cf9b7d9d24bf06"
 
 
 app = FastAPI(title="FortuneTeller API", version="0.1.0")
@@ -43,22 +49,36 @@ async def apple_touch_icon() -> Response:
     return Response(status_code=204)
 
 
+@app.get(f"/{WECHAT_VERIFY_FILE}")
+async def wechat_verify_file() -> Response:
+    # Domain verification endpoint required by WeChat platform.
+    return Response(content=WECHAT_VERIFY_TOKEN, media_type="text/plain")
+
+
 @app.get("/health")
 async def health() -> dict:
-    return {"status": "ok", "env": ENVIRONMENT}
+    return {"status": "ok", "env": ENVIRONMENT, "invitation_required": bool(BETA_HASHES)}
 
 
-async def verify_api_key(x_api_key: str | None = Header(None, alias="X-API-Key")) -> str:
-    """Validate API Key from X-API-Key header when API_KEY env var is configured.
+async def verify_api_key(
+    x_api_key: str | None = Header(None), x_beta_code: str | None = Header(None)
+) -> None:
+    if not API_KEY and not BETA_HASHES:
+        return
+    if API_KEY and x_api_key and hmac.compare_digest(x_api_key.encode(), API_KEY.encode()):
+        return
+    if x_beta_code and hashlib.sha256(x_beta_code.encode()).hexdigest() in BETA_HASHES:
+        return
+    raise HTTPException(status_code=401, detail="A valid invitation code is required.")
 
-    If API_KEY is not set the check is skipped (backward compatibility / dev mode).
-    Otherwise the request must carry a matching X-API-Key header.
-    """
-    if not API_KEY:
-        return ""
-    if x_api_key != API_KEY:
-        raise HTTPException(status_code=401, detail="Invalid or missing API Key")
-    return x_api_key
+
+async def read_image(image: UploadFile) -> bytes:
+    if image.content_type not in (None, "application/octet-stream", "image/jpeg", "image/png"):
+        raise HTTPException(status_code=400, detail="Please use a JPEG or PNG image.")
+    payload = await image.read(MAX_IMAGE_BYTES + 1)
+    if len(payload) > MAX_IMAGE_BYTES:
+        raise HTTPException(status_code=413, detail="Image too large (max 8 MB each)")
+    return payload
 
 
 @app.post("/analyze-palm", response_model=PalmReadingResponse)
@@ -67,7 +87,7 @@ async def analyze_palm(
     scope: str = Form(...),
     language: Optional[str] = Form(None),
     user_id: Optional[str] = Form(None),
-    _api_key: str = Depends(verify_api_key),
+    _api_key: None = Depends(verify_api_key),
 ) -> PalmReadingResponse:
     if scope not in ALLOWED_SCOPES:
         raise HTTPException(
@@ -75,15 +95,12 @@ async def analyze_palm(
             detail=f"Invalid scope '{scope}'. Must be one of: {sorted(ALLOWED_SCOPES)}",
         )
 
-    if image.content_type and not image.content_type.startswith("image/"):
-        raise HTTPException(status_code=400, detail="Uploaded file must be an image")
-
-    payload = await image.read()
-    if len(payload) > MAX_IMAGE_BYTES:
-        raise HTTPException(status_code=413, detail="Image too large (max 8 MB)")
+    payload = await read_image(image)
 
     try:
         return await analyze_palm_image(payload, scope, language)  # type: ignore[arg-type]
+    except ProviderUnavailable as exc:
+        raise HTTPException(503, "Analysis unavailable. Please try again later.", headers={"Retry-After": "30"}) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
@@ -98,7 +115,7 @@ async def match_palm(
     language: Optional[str] = Form(None),
     person_a_birth: str = Form(...),
     person_b_birth: str = Form(...),
-    _api_key: str = Depends(verify_api_key),
+    _api_key: None = Depends(verify_api_key),
 ) -> PalmMatchResponse:
     if match_type not in ALLOWED_MATCH_TYPES:
         raise HTTPException(
@@ -109,15 +126,8 @@ async def match_palm(
     if not person_a_birth.strip() or not person_b_birth.strip():
         raise HTTPException(status_code=400, detail="Both person birth datetime values are required")
 
-    for image in (image_a, image_b):
-        if image.content_type and not image.content_type.startswith("image/"):
-            raise HTTPException(status_code=400, detail="Uploaded files must be images")
-
-    payload_a = await image_a.read()
-    payload_b = await image_b.read()
-
-    if len(payload_a) > MAX_IMAGE_BYTES or len(payload_b) > MAX_IMAGE_BYTES:
-        raise HTTPException(status_code=413, detail="Image too large (max 8 MB each)")
+    payload_a = await read_image(image_a)
+    payload_b = await read_image(image_b)
 
     try:
         return await analyze_palm_match(
@@ -128,6 +138,8 @@ async def match_palm(
             person_b_birth,
             language,
         )
+    except ProviderUnavailable as exc:
+        raise HTTPException(503, "Analysis unavailable. Please try again later.", headers={"Retry-After": "30"}) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001

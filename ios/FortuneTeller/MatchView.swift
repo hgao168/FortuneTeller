@@ -7,6 +7,8 @@ private enum MatchImageSlot {
 }
 
 struct MatchView: View {
+    @State private var showConsent = false
+    @State private var invitation = ""
     @State private var matchType: MatchType = .romantic
     @State private var firstImage: UIImage?
     @State private var secondImage: UIImage?
@@ -31,6 +33,7 @@ struct MatchView: View {
 
                 ScrollView {
                     VStack(spacing: 18) {
+                        PhotoGuidance()
                         Text("match.title")
                             .font(.title2.weight(.semibold))
                             .multilineTextAlignment(.center)
@@ -111,7 +114,7 @@ struct MatchView: View {
                         }
 
                         Button {
-                            Task { await match() }
+                            showConsent = true
                         } label: {
                             if isLoading {
                                 ProgressView().tint(.white)
@@ -152,6 +155,9 @@ struct MatchView: View {
                     showCamera = false
                 }
                 .ignoresSafeArea()
+            }
+            .uploadConsent(shown: $showConsent, invitation: $invitation) {
+                Task { await match() }
             }
             .sheet(isPresented: $showPicker) {
                 PalmPhotoPicker { image in
@@ -206,7 +212,7 @@ struct MatchView: View {
             if let image {
                 Image(uiImage: image)
                     .resizable()
-                    .scaledToFill()
+                    .scaledToFit()
                     .frame(height: 140)
                     .frame(maxWidth: .infinity)
                     .clipped()
@@ -252,7 +258,8 @@ struct MatchView: View {
                 imageB: secondImage,
                 matchType: matchType,
                 personABirth: personABirth,
-                personBBirth: personBBirth
+                personBBirth: personBBirth,
+                invitation: invitation
             )
         } catch {
             errorMessage = error.localizedDescription

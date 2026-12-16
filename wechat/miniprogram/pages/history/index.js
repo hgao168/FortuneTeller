@@ -25,18 +25,31 @@ function formatItem(item) {
 
 Page({
   data: {
-    list: []
+    list: [], comparing: false, selected: []
   },
 
   onShow() {
     const raw = history.loadAll();
-    this.setData({ list: raw.map(formatItem) });
+    this.setData({ list: raw.map(formatItem), comparing: false, selected: [] });
+  },
+
+  toggleComparison() {
+    this.setData({ comparing: !this.data.comparing, selected: [] });
   },
 
   openItem(e) {
     const id = e.currentTarget.dataset.id;
     const entry = this.data.list.find((x) => x.id === id);
     if (!entry) return;
+    if (this.data.comparing) {
+      const selected = this.data.selected.filter(item => item.id !== id);
+      if (selected.length === this.data.selected.length) {
+        if (selected.length === 2) selected.shift();
+        selected.push(entry);
+      }
+      this.setData({ selected });
+      return;
+    }
     if (entry.type === 'palm') {
       wx.setStorageSync('ft_last_palm', entry.raw.data);
       wx.navigateTo({ url: '/pages/result/index' });
@@ -53,7 +66,7 @@ Page({
       success: (res) => {
         if (res.confirm) {
           history.clear();
-          this.setData({ list: [] });
+          this.setData({ list: [], comparing: false, selected: [] });
         }
       }
     });

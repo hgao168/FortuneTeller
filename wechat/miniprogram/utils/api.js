@@ -1,5 +1,34 @@
 // 封装后端 API 调用（与 iOS APIClient 对齐）
 const app = getApp();
+let invitation = '';
+let needsInvitation = false;
+
+function ask(options) {
+  return new Promise(resolve => wx.showModal({
+    ...options,
+    success: resolve,
+    fail: () => resolve({ confirm: false })
+  }));
+}
+
+async function confirmUpload() {
+  const consent = await ask({
+    title: '同意上传并分析？',
+    content: '手掌照片及配对时填写的出生信息将通过服务器发送给 OpenAI，仅供娱乐。请确认已取得所有参与者的同意。结果保存在本机，可在历史记录中清空。',
+    confirmText: '同意上传'
+  });
+  if (!consent.confirm) return false;
+  if ((needsInvitation || app.globalData.invitationRequired) && !invitation) {
+    const answer = await ask({ title: '请输入个人邀请码', editable: true, placeholderText: '邀请码' });
+    if (!answer.confirm || !answer.content || !answer.content.trim()) return false;
+    invitation = answer.content.trim();
+  }
+  return true;
+}
+
+function headers() {
+  return invitation ? { 'X-Beta-Code': invitation } : {};
+}
 
 function baseURL() {
   return app.globalData.baseURL;
@@ -19,6 +48,7 @@ function analyzePalm({ filePath, scope }) {
   return new Promise((resolve, reject) => {
     wx.uploadFile({
       url: baseURL() + '/analyze-palm',
+      header: headers(),
       filePath,
       name: 'image',
       formData: {
@@ -46,14 +76,10 @@ function analyzePalm({ filePath, scope }) {
 
 /**
  * 配对解读：因 wx.uploadFile 一次只能传一个文件，
- * 这里使用 wx.request + base64，绕过限制。
+ * 使用 wx.request 发送二进制 multipart。
  */
 function matchPalm({ filePathA, filePathB, matchType, personABirth, personBBirth }) {
   return new Promise((resolve, reject) => {
-    // 微信小程序的 wx.uploadFile 只支持一个文件字段，
-    // 因此把第二张图片作为 multipart 字段附加：使用底层 task。
-    // 简化方案：先上传 A，并将 B 以 base64 form 字段一并提交。
-    // 为兼容后端 multipart，使用 wx.getFileSystemManager 读取并自行拼装 multipart。
     const fs = wx.getFileSystemManager();
     let dataA, dataB;
     try {
@@ -64,6 +90,10 @@ function matchPalm({ filePathA, filePathB, matchType, personABirth, personBBirth
       return;
     }
 
+    if ([dataA, dataB].some(data => !data.byteLength || data.byteLength > 8 * 1024 * 1024)) {
+      reject(new Error('请选择有效照片，每张不能超过 8 MB'));
+      return;
+    }
     const boundary = '----WeChatFormBoundary' + Date.now();
     const body = buildMultipart(boundary, [
       { name: 'match_type', value: matchType },
@@ -79,6 +109,7 @@ function matchPalm({ filePathA, filePathB, matchType, personABirth, personBBirth
       url: baseURL() + '/match-palm',
       method: 'POST',
       header: {
+        ...headers(),
         'content-type': 'multipart/form-data; boundary=' + boundary
       },
       data: body,
@@ -136,6 +167,13 @@ function buildMultipart(boundary, fields, files) {
 }
 
 function parseError(data, code) {
+  if (code === 401) {
+    needsInvitation = true;
+    invitation = '';
+    return '需要有效的个人邀请码，请重试并输入邀请码。';
+  }
+  if (code === 503) return '分析服务暂不可用，请在 30 秒后重试。';
+  if (code === 413) return '每张照片不能超过 8 MB。';
   try {
     const obj = typeof data === 'string' ? JSON.parse(data) : data;
     if (obj && obj.detail) return String(obj.detail);
@@ -144,6 +182,7 @@ function parseError(data, code) {
 }
 
 module.exports = {
+  confirmUpload,
   analyzePalm,
   matchPalm
 };

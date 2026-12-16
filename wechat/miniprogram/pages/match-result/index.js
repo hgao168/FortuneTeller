@@ -1,4 +1,5 @@
 Page({
+  previewCard: require('../../utils/share').previewCard,
   data: {
     result: null,
     typeLabel: ''

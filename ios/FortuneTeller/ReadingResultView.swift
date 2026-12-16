@@ -41,6 +41,9 @@ struct ReadingResultView: View {
         .navigationTitle(Text("nav.reading"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                ResultShare(title: response.scope.localizedKey, summary: response.summary)
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     let thumb = palmImage?.jpegData(compressionQuality: 0.5)
@@ -143,6 +146,8 @@ struct ReadingResultView: View {
         if lower.contains("wealth") || lower.contains("财") { return "banknote.fill" }
         if lower.contains("relationship") || lower.contains("感情") { return "heart.fill" }
         if lower.contains("health") || lower.contains("健康") { return "cross.case.fill" }
+        if lower.contains("growth") || lower.contains("成长") { return "leaf.fill" }
+        if lower.contains("人际关系") { return "person.2.fill" }
         return "sparkle.magnifyingglass"
     }
 }

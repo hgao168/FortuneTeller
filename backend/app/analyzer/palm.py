@@ -10,7 +10,8 @@ from .core import (
     DISCLAIMER,
     call_openai_vision,
     parse_json_payload,
-    validate_image_bytes,
+    prepare_photo,
+    ProviderUnavailable,
 )
 
 
@@ -44,6 +45,7 @@ def _lang_prompt(language: str | None) -> str:
 
 
 def _build_prompt(scope: ReadingScope, language: str | None) -> str:
+    titles = "事业, 人际关系, 个人成长, 财富" if (language or "").lower().startswith("zh") else "Career, Relationships, Personal Growth, Wealth"
     return (
         "You are a friendly palmistry guide. Analyze the provided palm image. "
         + _scope_prompt(scope)
@@ -52,7 +54,7 @@ def _build_prompt(scope: ReadingScope, language: str | None) -> str:
         + " Respond ONLY as compact JSON with this exact schema: "
         + '{"summary": str, "sections": [{"title": str, "text": str}], '
         + '"advice": [str]}. '
-        + "Include 4 sections titled Career, Relationships, Health, Wealth. "
+        + f"Include 4 sections titled {titles}. "
         + "Keep each section under 80 words. Provide 3 short advice bullets. "
         + "Never claim medical, financial, or legal certainty."
     )
@@ -75,12 +77,12 @@ def _fallback(scope: ReadingScope, language: str | None) -> PalmReadingResponse:
                 text="近期事业重心在于稳中求进，持续学习会带来更明确的机会与方向。",
             ),
             PalmReadingSection(
-                title="感情",
+                title="人际关系",
                 text="坦诚表达会让关系更有安全感，旧识中可能出现值得重新连接的人。",
             ),
             PalmReadingSection(
-                title="健康",
-                text="节奏感是关键，规律作息与补水会比短期高强度更有效。",
+                title="个人成长",
+                text="选一项好奇已久的技能，每天练习十分钟，记录自己的进步。",
             ),
             PalmReadingSection(
                 title="财富",
@@ -115,11 +117,8 @@ def _fallback(scope: ReadingScope, language: str | None) -> PalmReadingResponse:
             ),
         ),
         PalmReadingSection(
-            title="Health",
-            text=(
-                "Balance is the theme: small daily routines outperform "
-                "intense bursts. Sleep and hydration are your edge."
-            ),
+            title="Personal Growth",
+            text="Choose a skill you are curious about and track ten minutes of practice each day.",
         ),
         PalmReadingSection(
             title="Wealth",
@@ -147,21 +146,22 @@ def _fallback(scope: ReadingScope, language: str | None) -> PalmReadingResponse:
 
 def _parse(content: str, scope: ReadingScope, language: str | None) -> PalmReadingResponse:
     data = parse_json_payload(content)
-    if not data:
-        return _fallback(scope, language)
-    fallback = _fallback(scope, language)
+    if not isinstance(data.get("summary"), str) or not data["summary"].strip():
+        raise ProviderUnavailable
     sections = [
         PalmReadingSection(title=s.get("title", ""), text=s.get("text", ""))
         for s in data.get("sections", [])
-        if isinstance(s, dict)
+        if isinstance(s, dict) and s.get("title") and s.get("text")
     ]
     advice = [str(a) for a in data.get("advice", []) if isinstance(a, str)]
+    if not sections:
+        raise ProviderUnavailable
     return PalmReadingResponse(
         scope=scope,
-        summary=str(data.get("summary", "")).strip() or "Reading completed.",
-        sections=sections or fallback.sections,
-        advice=advice or fallback.advice,
-        disclaimer=fallback.disclaimer,
+        summary=data["summary"].strip(),
+        sections=sections,
+        advice=advice,
+        disclaimer=_fallback(scope, language).disclaimer,
     )
 
 
@@ -170,14 +170,16 @@ async def analyze_palm_image(
     scope: ReadingScope,
     language: str | None = None,
 ) -> PalmReadingResponse:
-    validate_image_bytes(image_bytes)
+    image_bytes = await prepare_photo(image_bytes)
 
-    if not os.getenv("OPENAI_API_KEY"):
+    if os.getenv("ENVIRONMENT") == "demo":
         return _fallback(scope, language)
+    if not os.getenv("OPENAI_API_KEY"):
+        raise ProviderUnavailable
 
     try:
         b64 = base64.b64encode(image_bytes).decode("ascii")
         content = await call_openai_vision(_build_prompt(scope, language), [b64])
         return _parse(content, scope, language)
-    except Exception:  # noqa: BLE001 - never fail the request on provider errors
-        return _fallback(scope, language)
+    except Exception as exc:
+        raise ProviderUnavailable from exc

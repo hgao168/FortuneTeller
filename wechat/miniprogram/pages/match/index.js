@@ -56,6 +56,7 @@ Page({
       return;
     }
 
+    if (this.data.loading || !await api.confirmUpload()) return;
     this.setData({ loading: true });
     wx.showLoading({ title: '配对中...', mask: true });
     try {

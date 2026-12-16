@@ -13,7 +13,7 @@
     </view>
   </view>
 
-  <!-- 帅哥 -->
+  <view class="muted">每张照片只拍一只手。光线均匀，指尖和手腕完整入镜，掌纹清晰无反光。</view>
   <view class="card">
     <view class="card-title">
       <text class="chip chip-blue" style="margin-right: 12rpx;">{{personA.label}}</text>

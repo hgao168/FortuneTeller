@@ -3,6 +3,10 @@ import SwiftUI
 struct HistoryView: View {
     @EnvironmentObject var store: PalmStore
     @State private var selected: SavedReading?
+    @State private var comparing = false
+    @State private var pair: [SavedReading] = []
+    @State private var showingPair = false
+    private var chinese: Bool { LanguageRuntime.currentAPILanguageCode.hasPrefix("zh") }
 
     var body: some View {
         NavigationStack {
@@ -16,10 +20,23 @@ struct HistoryView: View {
                         List {
                             ForEach(store.readings) { reading in
                                 Button {
-                                    selected = reading
+                                    if !comparing {
+                                        selected = reading
+                                    } else if let index = pair.firstIndex(where: { $0.id == reading.id }) {
+                                        pair.remove(at: index)
+                                    } else {
+                                        pair.append(reading)
+                                        showingPair = pair.count == 2
+                                    }
                                 } label: {
-                                    HistoryRowView(reading: reading)
+                                    HStack {
+                                        if comparing {
+                                            Image(systemName: pair.contains(where: { $0.id == reading.id }) ? "checkmark.circle.fill" : "circle")
+                                        }
+                                        HistoryRowView(reading: reading)
+                                    }
                                 }
+                                .deleteDisabled(comparing)
                                 .foregroundStyle(.primary)
                                 .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
                                 .listRowBackground(
@@ -41,6 +58,56 @@ struct HistoryView: View {
                 }
             }
             .navigationTitle(Text("nav.history"))
+            .toolbar {
+                if store.readings.count >= 2 {
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Button {
+                            pair.removeAll()
+                            comparing.toggle()
+                        } label: {
+                            if comparing {
+                                Text(chinese ? "取消 · \(pair.count)/2" : "Cancel · \(pair.count)/2")
+                            } else {
+                                Label(chinese ? "对比" : "Compare", systemImage: "rectangle.split.2x1")
+                            }
+                        }
+                    }
+                }
+            }
+            .sheet(isPresented: $showingPair, onDismiss: {
+                pair.removeAll()
+                comparing = false
+            }) {
+                NavigationStack {
+                    ScrollView {
+                        HStack(alignment: .top, spacing: 18) {
+                            ForEach(pair) { reading in
+                                VStack(alignment: .leading, spacing: 12) {
+                                    Text(reading.date.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
+                                    Text(reading.titleKey).font(.headline)
+                                    Text(reading.summary)
+                                    switch reading.content {
+                                    case .palm(let palm):
+                                        ForEach(palm.sections) { section in
+                                            Text(section.title).bold()
+                                            Text(section.text)
+                                        }
+                                        Text(palm.advice.joined(separator: "\n"))
+                                    case .match(let match):
+                                        Text("\(match.score)%").font(.title.bold())
+                                        Text((match.strengths + match.tensions + match.advice).joined(separator: "\n\n"))
+                                    }
+                                }.frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }.padding()
+                    }
+                    .navigationTitle(chinese ? "解读对比" : "Compare readings")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        Button(chinese ? "完成" : "Done") { showingPair = false }
+                    }
+                }
+            }
             .navigationDestination(isPresented: isShowingSelection) {
                 if let reading = selected {
                     destinationView(for: reading)

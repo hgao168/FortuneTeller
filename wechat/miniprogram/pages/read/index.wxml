@@ -5,6 +5,21 @@
     <view class="hero-sub">AI 解读，趣味占卜</view>
   </view>
 
+  <view class="card daily" wx:if="{{fortune}}">
+    <view class="daily-row">
+      <text class="card-title">{{fortune.date}} · 今日寄语</text>
+      <text class="profile" bindtap="editName">{{nickname || '设置昵称'}} ✎</text>
+    </view>
+    <view class="chip-row">
+      <view wx:for="{{categories}}" wx:key="*this" class="chip {{focus === index ? 'chip-active' : ''}}" data-index="{{index}}" bindtap="chooseFocus">{{item}}</view>
+    </view>
+    <view class="message">{{fortune.message}}</view>
+    <view class="daily-row">
+      <text><text class="swatch" style="background:{{fortune.swatch}}"></text>幸运色 · {{fortune.color}}</text>
+      <text>幸运数字 · {{fortune.number}}</text>
+    </view>
+    <picker mode="time" value="09:00" bindchange="addReminder"><view class="reminder">添加每日提醒到手机日历</view></picker>
+  </view>
   <view class="card">
     <view class="card-title">选择解读范围</view>
     <view class="chip-row">
@@ -20,8 +35,9 @@
 
   <view class="card">
     <view class="card-title">手掌照片</view>
+    <view class="muted">在均匀光线下展开手掌，让指尖和手腕完整入镜，掌纹清晰无反光。</view>
     <view class="preview">
-      <image wx:if="{{imagePath}}" src="{{imagePath}}" mode="aspectFill" />
+      <image wx:if="{{imagePath}}" src="{{imagePath}}" mode="aspectFit" />
       <text wx:else class="muted">尚未选择照片</text>
     </view>
     <view class="btn-row">

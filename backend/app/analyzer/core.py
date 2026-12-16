@@ -8,12 +8,13 @@ Contains:
 """
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import os
 from typing import Any, Dict, List, Sequence
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 
 DISCLAIMER = (
@@ -24,15 +25,29 @@ DEFAULT_MODEL = "gpt-4o-mini"
 TEMPERATURE = 0.8
 
 
-def validate_image_bytes(image_bytes: bytes) -> None:
-    """Raise ValueError if the bytes are empty or not a decodable image."""
+class ProviderUnavailable(Exception):
+    pass
+
+
+def normalize_image(image_bytes: bytes) -> bytes:
     if not image_bytes:
         raise ValueError("Empty image payload")
     try:
-        with Image.open(io.BytesIO(image_bytes)) as img:
-            img.verify()
-    except Exception as exc:  # noqa: BLE001 - validation boundary
-        raise ValueError(f"Invalid image: {exc}") from exc
+        with Image.open(io.BytesIO(image_bytes), formats=("JPEG", "PNG")) as img:
+            if img.width * img.height > 25_000_000 or getattr(img, "is_animated", False):
+                raise ValueError
+            img.thumbnail((1600, 1600))
+            clean = ImageOps.exif_transpose(img).convert("RGB")
+            clean.info.clear()
+            output = io.BytesIO()
+            clean.save(output, format="JPEG", quality=88)
+            return output.getvalue()
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
+        raise ValueError("Use a valid, still JPEG or PNG up to 25 megapixels.") from exc
+
+
+async def prepare_photo(image_bytes: bytes) -> bytes:
+    return await asyncio.to_thread(normalize_image, image_bytes)
 
 
 def strip_json_fences(content: str) -> str:
@@ -58,11 +73,9 @@ async def call_openai_vision(prompt: str, images_b64: Sequence[str]) -> str:
     """Single entry point for multimodal OpenAI calls.
 
     Returns the raw string content from the model; callers parse it.
-    Caller is responsible for catching exceptions and falling back.
     """
     from openai import AsyncOpenAI
 
-    client = AsyncOpenAI(api_key=os.environ["OPENAI_API_KEY"])
     content: List[Dict[str, Any]] = [{"type": "text", "text": prompt}]
     content.extend(
         {
@@ -72,9 +85,11 @@ async def call_openai_vision(prompt: str, images_b64: Sequence[str]) -> str:
         for b64 in images_b64
     )
 
-    result = await client.chat.completions.create(
-        model=os.getenv("FORTUNE_MODEL", DEFAULT_MODEL),
-        messages=[{"role": "user", "content": content}],
-        temperature=TEMPERATURE,
-    )
+    async with AsyncOpenAI(timeout=40, max_retries=0) as client:
+        result = await asyncio.wait_for(client.chat.completions.create(
+            model=os.getenv("FORTUNE_MODEL", DEFAULT_MODEL),
+            messages=[{"role": "user", "content": content}],
+            temperature=TEMPERATURE,
+            store=False,
+        ), timeout=45)
     return result.choices[0].message.content or ""

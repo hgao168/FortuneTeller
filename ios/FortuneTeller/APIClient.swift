@@ -51,7 +51,7 @@ final class APIClient {
         return URL(string: "http://localhost:8000")!
     }()
 
-    func analyzePalm(image: UIImage, scope: ReadingScope, userID: String? = nil) async throws -> PalmReadingResponse {
+    func analyzePalm(image: UIImage, scope: ReadingScope, userID: String? = nil, invitation: String = "") async throws -> PalmReadingResponse {
         guard let jpeg = image.jpegData(compressionQuality: 0.85) else {
             throw APIError.invalidImage
         }
@@ -64,7 +64,7 @@ final class APIClient {
         }
         form.appendFile("image", filename: "palm.jpg", data: jpeg)
 
-        return try await postMultipart(path: "analyze-palm", form: form)
+        return try await postMultipart(path: "analyze-palm", form: form, invitation: invitation)
     }
 
     func matchPalm(
@@ -72,7 +72,8 @@ final class APIClient {
         imageB: UIImage,
         matchType: MatchType,
         personABirth: Date,
-        personBBirth: Date
+        personBBirth: Date,
+        invitation: String = ""
     ) async throws -> PalmMatchResponse {
         guard
             let jpegA = imageA.jpegData(compressionQuality: 0.85),
@@ -89,7 +90,7 @@ final class APIClient {
         form.appendFile("image_a", filename: "palm-a.jpg", data: jpegA)
         form.appendFile("image_b", filename: "palm-b.jpg", data: jpegB)
 
-        return try await postMultipart(path: "match-palm", form: form)
+        return try await postMultipart(path: "match-palm", form: form, invitation: invitation)
     }
 
     // MARK: - Private
@@ -100,10 +101,14 @@ final class APIClient {
         return f
     }()
 
-    private func postMultipart<T: Decodable>(path: String, form: MultipartFormData) async throws -> T {
+    private func postMultipart<T: Decodable>(path: String, form: MultipartFormData, invitation: String) async throws -> T {
         let requestURL = baseURL.appendingPathComponent(path)
         var request = URLRequest(url: requestURL)
         request.httpMethod = "POST"
+        let code = invitation.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !code.isEmpty {
+            request.setValue(code, forHTTPHeaderField: "X-Beta-Code")
+        }
         request.timeoutInterval = 60
         request.setValue(form.contentType, forHTTPHeaderField: "Content-Type")
         request.httpBody = form.finalize()
@@ -119,9 +124,19 @@ final class APIClient {
         }
         guard let http = response as? HTTPURLResponse else { throw APIError.badResponse }
         guard (200..<300).contains(http.statusCode) else {
-            let message = String(data: data, encoding: .utf8) ?? "Server returned \(http.statusCode)"
-            throw APIError.server(message)
+            let chinese = LanguageRuntime.currentAPILanguageCode.hasPrefix("zh")
+            switch http.statusCode {
+            case 401: throw APIError.server(chinese ? "请输入有效的个人邀请码。" : "Enter a valid invitation code and try again.")
+            case 503: throw APIError.server(chinese ? "分析服务暂不可用，请在30秒后重试。" : "Analysis unavailable. Try again in 30 seconds.")
+            default:
+                let body = try? JSONDecoder().decode(ServerError.self, from: data)
+                throw APIError.server(body?.detail ?? "Server returned \(http.statusCode)")
+            }
         }
         return try JSONDecoder().decode(T.self, from: data)
+    }
+
+    private struct ServerError: Decodable {
+        let detail: String
     }
 }
