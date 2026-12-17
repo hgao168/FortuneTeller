@@ -2,7 +2,7 @@
   "miniprogramRoot": "miniprogram/",
   "projectname": "FortuneTeller",
   "description": "AI 手相解读与配对小程序",
-  "appid": "touristappid",
+  "appid": "wxcd3db7c949a3c608",
   "setting": {
     "urlCheck": true,
     "es6": true,
